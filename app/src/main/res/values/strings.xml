@@ -165,8 +165,11 @@
     <string name="camera_url_hint">rtsp://user:password@address:554/path</string>
     <string name="camera_url_invalid">The address must start with rtsp://</string>
     <string name="feed_list">Feed</string>
-    <string name="show_feed">Show the feed</string>
-    <string name="show_favorites">Show favorites</string>
+    <string name="switch_feed">Switch to %1$s</string>
+    <string name="continue_watching">Continue watching</string>
+    <string name="continue_empty">No unfinished episodes</string>
+    <string name="continue_episode">%1$s · S%2$d E%3$d · %4$d%% watched</string>
+    <string name="continue_open_failed">Couldn’t open the episode</string>
     <string name="no_favorite_movies">No movies in favorites</string>
     <string name="no_favorite_series">No series in favorites</string>
     <string name="favorite_added">Added to favorites</string>

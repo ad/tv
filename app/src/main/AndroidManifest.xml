@@ -29,6 +29,10 @@
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
 
+    <queries>
+        <provider android:authorities="dev.ad.soap.continue" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

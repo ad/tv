@@ -239,12 +239,14 @@ final class Prefs {
         sp.edit().putString("movie_favorites", v).apply();
     }
 
-    boolean isFeedFavorites() {
-        return sp.getBoolean("feed_favorites", false);
+    FeedPage getFeedPage() {
+        String saved = sp.getString("feed_page", null);
+        if (saved != null) return FeedPage.valueOf(saved);
+        return sp.getBoolean("feed_favorites", false) ? FeedPage.FAVORITES : FeedPage.FEED;
     }
 
-    void setFeedFavorites(boolean v) {
-        sp.edit().putBoolean("feed_favorites", v).apply();
+    void setFeedPage(FeedPage page) {
+        sp.edit().putString("feed_page", page.name()).apply();
     }
 
     Set<String> getHiddenFeedItems() {

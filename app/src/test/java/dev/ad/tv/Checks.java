@@ -2,6 +2,8 @@ package dev.ad.tv;
 
 public class Checks {
     public static void main(String[] args) {
+        check(FeedPage.FEED.next() == FeedPage.FAVORITES && FeedPage.FAVORITES.next() == FeedPage.CONTINUE
+            && FeedPage.CONTINUE.next() == FeedPage.FEED, "left-arrow feed cycle");
         FeedItem feed = item("tmdb:tv:1", "Пришелец", "2021", true, 1L);
         check(MovieFavorites.same(feed, item("soap:tv:9", "пришелец!", "2021", true, null)), "title and year merge");
         check(MovieFavorites.same(feed, item("soap:tv:9", "Пришёлец", "2021", true, null)), "ё merges with е");

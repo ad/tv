@@ -6,8 +6,11 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.ContentObserver;
 import android.graphics.Outline;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.view.KeyEvent;
@@ -28,6 +31,7 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -62,14 +66,22 @@ public class HomeActivity extends Activity {
     private boolean feedLoading;
     private boolean screensaver;
     private boolean backDown;
-    private boolean favoritesShown;
+    private FeedPage feedPage = FeedPage.FEED;
     private List<FeedItem> feedItems = Collections.emptyList();
+    private final Map<String, ContinueWatching.Episode> continueItems = new LinkedHashMap<>();
+    private int continueRequest;
     private FeedRepo.Config feedConfig;
 
     private long weatherFetchedAt;
     private long weatherFailedAt;
     private long feedFetchedAt;
     private long feedFailedAt;
+
+    private final ContentObserver continueObserver = new ContentObserver(new Handler(Looper.getMainLooper())) {
+        @Override public void onChange(boolean selfChange) {
+            refreshContinue();
+        }
+    };
 
     private final BroadcastReceiver tick = new BroadcastReceiver() {
         @Override
@@ -156,9 +168,10 @@ public class HomeActivity extends Activity {
             // Favorites added from Lampa or reordered by opening show up here, while the row is off screen.
             if (prefs.isFeedEnabled() && !MovieFavorites.list(this).isEmpty()) {
                 showFeed(feedItems);
-                if (favoritesShown) feedList.selectFirst();
+                if (feedPage == FeedPage.FAVORITES) feedList.selectFirst();
             }
         }
+        if (ContinueWatching.available(this)) getContentResolver().registerContentObserver(ContinueWatching.URI, false, continueObserver);
         video.start(prefs.getBackgroundVideo());
     }
 
@@ -166,6 +179,7 @@ public class HomeActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (appliedRevision != -1 && seenAppChanges != Apps.changes()) submitFavorites();
+        refreshContinue();
         root.post(this::focusRecentApp);
         Update.check(this);
     }
@@ -174,6 +188,7 @@ public class HomeActivity extends Activity {
     protected void onStop() {
         super.onStop();
         unregisterReceiver(tick);
+        getContentResolver().unregisterContentObserver(continueObserver);
         video.stop();
         setScreensaver(false);
     }
@@ -432,7 +447,7 @@ public class HomeActivity extends Activity {
                 if (failure != null) {
                     feedFailedAt = System.currentTimeMillis();
                     String message = failure.getMessage();
-                    if (feedItems.isEmpty() && !favoritesShown) feedCaption.setText(getString(R.string.feed_failed, message != null ? message : ""));
+                    if (feedItems.isEmpty() && feedPage == FeedPage.FEED) feedCaption.setText(getString(R.string.feed_failed, message != null ? message : ""));
                     return;
                 }
                 feedFetchedAt = System.currentTimeMillis();
@@ -441,18 +456,33 @@ public class HomeActivity extends Activity {
         });
     }
 
+    private void refreshContinue() {
+        int request = ++continueRequest;
+        Async.io(() -> {
+            List<ContinueWatching.Episode> episodes = ContinueWatching.read(this);
+            Async.main(() -> {
+                if (isDestroyed() || request != continueRequest) return;
+                continueItems.clear();
+                for (ContinueWatching.Episode episode : episodes) continueItems.put(episode.item().key, episode);
+                if (prefs.isFeedEnabled() && feedPage == FeedPage.CONTINUE) showFeed(feedItems);
+            });
+        });
+    }
+
     private void showFeed(List<FeedItem> items) {
         feedItems = items;
-        List<FeedItem> favorites = MovieFavorites.list(this);
-        favoritesShown = prefs.isFeedFavorites() && !favorites.isEmpty();
+        feedPage = prefs.getFeedPage();
         List<FeedItem> shown;
-        if (favoritesShown) {
+        if (feedPage == FeedPage.CONTINUE) {
+            shown = new ArrayList<>();
+            for (ContinueWatching.Episode episode : continueItems.values()) shown.add(episode.item());
+        } else if (feedPage == FeedPage.FAVORITES) {
             FeedKind kind = FeedRepo.Config.from(prefs).kind;
             // A favorite keeps the quality it was added with; the feed knows a newer one.
             Map<String, String> fresh = new HashMap<>();
             for (FeedItem i : items) if (i.tmdbId != null && i.quality != null) fresh.put(i.isTv + ":" + i.tmdbId, i.quality);
             shown = new ArrayList<>();
-            for (FeedItem f : favorites) {
+            for (FeedItem f : MovieFavorites.list(this)) {
                 if (kind != FeedKind.BOTH && f.isTv != (kind == FeedKind.TV)) continue;
                 String q = f.tmdbId == null ? null : fresh.get(f.isTv + ":" + f.tmdbId);
                 shown.add(q == null ? f : f.withQuality(q));
@@ -461,25 +491,34 @@ public class HomeActivity extends Activity {
             shown = FeedRepo.visible(this, items);
         }
         FeedRepo.Config config = feedConfig;
-        boolean more = !favoritesShown && config != null && config.source == FeedSource.CUB
+        boolean more = feedPage == FeedPage.FEED && config != null && config.source == FeedSource.CUB
             && OpenIn.LAMPA.name().equals(prefs.getOpenIn());
-        String switchLabel = favorites.isEmpty() ? null : getString(favoritesShown ? R.string.favorites : R.string.feed_list);
         FeedItem focused = feedList.selectedItem();
-        feedList.submit(shown, more, switchLabel);
+        feedList.submit(shown, more, feedPage);
         if (focused != null) feedList.selectKey(focused.key);
         onFeedSelected(feedList.selectedItem());
     }
 
     private void onFeedSelected(FeedItem item) {
         if (item == FeedRow.SWITCH) {
-            boolean empty = favoritesShown && feedList.getItemCount() == 1;
             boolean series = FeedRepo.Config.from(prefs).kind == FeedKind.TV;
-            feedCaption.setText(empty ? getString(series ? R.string.no_favorite_series : R.string.no_favorite_movies)
-                : getString(favoritesShown ? R.string.show_feed : R.string.show_favorites));
+            boolean empty = feedList.getItemCount() == 1;
+            if (empty && feedPage == FeedPage.CONTINUE) feedCaption.setText(R.string.continue_empty);
+            else if (empty && feedPage == FeedPage.FAVORITES) {
+                feedCaption.setText(series ? R.string.no_favorite_series : R.string.no_favorite_movies);
+            } else {
+                feedCaption.setText(getString(R.string.switch_feed, getString(feedPage.next().label)));
+            }
             return;
         }
         if (item == null) {
             feedCaption.setText(feedList.getItemCount() > 0 ? getString(R.string.feed_more_in_lampa) : "");
+            return;
+        }
+        if (feedPage == FeedPage.CONTINUE) {
+            ContinueWatching.Episode episode = continueItems.get(item.key);
+            feedCaption.setText(episode == null ? "" : getString(R.string.continue_episode, item.title,
+                episode.season(), episode.number(), episode.progress()));
             return;
         }
         List<String> parts = new ArrayList<>();
@@ -491,11 +530,12 @@ public class HomeActivity extends Activity {
 
     private void onFeedClick(FeedItem item) {
         if (item == FeedRow.SWITCH) {
-            prefs.setFeedFavorites(!favoritesShown);
+            prefs.setFeedPage(feedPage.next());
             showFeed(feedItems);
-            // showFeed keeps the focused title, which may also sit deep in the other list.
             feedList.selectFirst();
+            feedList.focusSelected();
             onFeedSelected(feedList.selectedItem());
+            if (feedPage == FeedPage.CONTINUE) refreshContinue();
             return;
         }
         if (item == null) {
@@ -504,7 +544,12 @@ public class HomeActivity extends Activity {
             }
             return;
         }
-        openTitle(item, favoritesShown ? MovieFavorites.openIn(this, item) : OpenIn.parse(prefs.getOpenIn()), false);
+        if (feedPage == FeedPage.CONTINUE) {
+            ContinueWatching.Episode episode = continueItems.get(item.key);
+            if (episode == null || !episode.open(this)) Toast.makeText(this, R.string.continue_open_failed, Toast.LENGTH_SHORT).show();
+        } else {
+            openTitle(item, feedPage == FeedPage.FAVORITES ? MovieFavorites.openIn(this, item) : OpenIn.parse(prefs.getOpenIn()), false);
+        }
     }
 
     private void openTitle(FeedItem item, OpenIn target, boolean remember) {
@@ -517,7 +562,7 @@ public class HomeActivity extends Activity {
         List<String> labels = new ArrayList<>();
         for (OpenIn target : targets) labels.add(getString(R.string.open_in, FeedOpener.appName(this, target)));
         labels.add(getString(saved ? R.string.remove_favorite : R.string.add_favorite));
-        if (!favoritesShown) labels.add(getString(R.string.hide));
+        if (feedPage == FeedPage.FEED) labels.add(getString(R.string.hide));
         new AlertDialog.Builder(this)
                 .setTitle(item.title)
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
@@ -528,8 +573,6 @@ public class HomeActivity extends Activity {
                     if (which == targets.length) {
                         if (saved) MovieFavorites.remove(this, item);
                         else MovieFavorites.add(this, item, OpenIn.parse(prefs.getOpenIn()));
-                        // Otherwise the next first favorite would flip the row out of the feed.
-                        if (MovieFavorites.list(this).isEmpty()) prefs.setFeedFavorites(false);
                         Toast.makeText(this, saved ? R.string.favorite_removed : R.string.favorite_added, Toast.LENGTH_SHORT).show();
                     } else {
                         FeedRepo.hide(this, item);

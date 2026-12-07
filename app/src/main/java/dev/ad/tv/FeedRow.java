@@ -38,12 +38,12 @@ public class FeedRow extends HorizontalScrollView {
     private Consumer<FeedItem> onSelected;
     private List<FeedItem> items = Collections.emptyList();
     private boolean more;
+    private FeedPage page = FeedPage.FEED;
     private String switchLabel;
     private boolean switchChosen;
     private int selected;
     private boolean alignPending;
     private ValueAnimator animator;
-    private boolean pulling;
 
     public FeedRow(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -61,14 +61,16 @@ public class FeedRow extends HorizontalScrollView {
         this.onSelected = onSelected;
     }
 
-    void submit(List<FeedItem> list, boolean withMore, String switchLabel) {
-        int shift = (switchLabel != null ? 1 : 0) - offset();
-        this.switchLabel = switchLabel;
+    void submit(List<FeedItem> list, boolean withMore, FeedPage page) {
+        int shift = 1 - offset();
+        boolean wasEmpty = getItemCount() == offset();
+        this.page = page;
+        switchLabel = getContext().getString(page.label);
         items = list;
         more = withMore && !list.isEmpty();
         selected = Math.max(0, Math.min(selected + shift, getItemCount() - 1));
         // An empty list parks the selection on the switch card; only the user may leave it there.
-        if (selected == 0 && offset() == 1 && !switchChosen) selected = Math.min(1, getItemCount() - 1);
+        if (selected == 0 && (!switchChosen || wasEmpty)) selected = Math.min(1, getItemCount() - 1);
         bindAll();
     }
 
@@ -112,8 +114,8 @@ public class FeedRow extends HorizontalScrollView {
         return i >= 0 && i < items.size() ? items.get(i) : null;
     }
 
-    private static boolean hasMenu(FeedItem item) {
-        return item != null && item != SWITCH;
+    private boolean hasMenu(FeedItem item) {
+        return page != FeedPage.CONTINUE && item != null && item != SWITCH;
     }
 
     private void bindAll() {
@@ -138,12 +140,12 @@ public class FeedRow extends HorizontalScrollView {
         v.setOnClickListener(card -> {
             int pos = strip.indexOfChild(card);
             if (pos < 0) return;
-            if (pos != selected) {
+            if (pos == selected || page == FeedPage.CONTINUE && item(pos) != SWITCH) {
+                onClick.accept(item(pos));
+            } else {
                 animateSelection(selected, pos);
                 onSelected.accept(item(pos));
                 card.requestFocus();
-            } else {
-                onClick.accept(item(pos));
             }
         });
         v.setOnLongClickListener(card -> {
@@ -157,7 +159,7 @@ public class FeedRow extends HorizontalScrollView {
             float scale = hasFocus ? 1.03f : 1f;
             int pos = strip.indexOfChild(card);
             // The shadow would show through the translucent switch and More cards.
-            boolean shadow = hasFocus && hasMenu(item(pos));
+            boolean shadow = hasFocus && item(pos) != null && item(pos) != SWITCH;
             card.animate().scaleX(scale).scaleY(scale)
                     .translationZ(shadow ? Views.dp(card, 12) : 0f).setDuration(150).start();
             if (!hasFocus || pos < 0) return;
@@ -329,25 +331,21 @@ public class FeedRow extends HorizontalScrollView {
     // Focus stays on the first title: landing on the switch card would select it and re-bind mid-animation.
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
-        if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT && offset() == 1 && getItemCount() > 1
-                && strip.getChildAt(1).isFocused()) {
-            // Repeats would flip the lists back and forth while the key is held.
-            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0 && !pulling) pull();
+        if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT && offset() == 1
+                && (strip.getChildAt(0).isFocused() || getItemCount() > 1 && strip.getChildAt(1).isFocused())) {
+            // Одно нажатие переключает ленту ровно один раз.
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) pull();
             return true;
         }
         return super.dispatchKeyEvent(event);
     }
 
     private void pull() {
-        pulling = true;
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) strip.getChildAt(0).getLayoutParams();
-        strip.animate().translationX(lp.width + lp.getMarginEnd()).setStartDelay(0).setDuration(180)
-                .setInterpolator(new DecelerateInterpolator())
-                .withEndAction(() -> {
-                    onClick.accept(SWITCH);
-                    strip.animate().translationX(0f).setStartDelay(450).setDuration(420)
-                            .setInterpolator(new OvershootInterpolator(1.4f))
-                            .withEndAction(() -> pulling = false).start();
-                }).start();
+        int distance = lp.width + lp.getMarginEnd();
+        onClick.accept(SWITCH);
+        strip.animate().cancel();
+        strip.setTranslationX(distance);
+        strip.animate().translationX(0f).setDuration(220).setInterpolator(new OvershootInterpolator()).start();
     }
 }
