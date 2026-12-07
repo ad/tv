@@ -13,6 +13,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.format.DateFormat;
+import android.text.format.DateUtils;
 import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -89,6 +90,7 @@ public class HomeActivity extends Activity {
             updateClock();
             maybeRefreshWeather();
             maybeRefreshFeed();
+            if (prefs.isFeedEnabled() && feedPage == FeedPage.CONTINUE) refreshContinue();
         }
     };
 
@@ -517,8 +519,11 @@ public class HomeActivity extends Activity {
         }
         if (feedPage == FeedPage.CONTINUE) {
             ContinueWatching.Episode episode = continueItems.get(item.key);
-            feedCaption.setText(episode == null ? "" : getString(R.string.continue_episode, item.title,
+            if (episode == null) feedCaption.setText("");
+            else if (episode.duration() > 0) feedCaption.setText(getString(R.string.continue_episode, item.title,
                 episode.season(), episode.number(), episode.progress()));
+            else feedCaption.setText(getString(R.string.continue_episode_position, item.title, episode.season(),
+                episode.number(), DateUtils.formatElapsedTime(episode.position() / 1000)));
             return;
         }
         List<String> parts = new ArrayList<>();

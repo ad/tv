@@ -170,6 +170,7 @@
     <string name="continue_watching">Продолжить</string>
     <string name="continue_empty">Нет недосмотренных серий</string>
     <string name="continue_episode">%1$s · сезон %2$d, серия %3$d · %4$d%% просмотрено</string>
+    <string name="continue_episode_position">%1$s · сезон %2$d, серия %3$d · %4$s</string>
     <string name="continue_open_failed">Не удалось открыть серию</string>
     <string name="no_favorite_movies">В избранном нет фильмов</string>
     <string name="no_favorite_series">В избранном нет сериалов</string>

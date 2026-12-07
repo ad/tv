@@ -169,6 +169,7 @@
     <string name="continue_watching">Continue watching</string>
     <string name="continue_empty">No unfinished episodes</string>
     <string name="continue_episode">%1$s · S%2$d E%3$d · %4$d%% watched</string>
+    <string name="continue_episode_position">%1$s · S%2$d E%3$d · %4$s</string>
     <string name="continue_open_failed">Couldn’t open the episode</string>
     <string name="no_favorite_movies">No movies in favorites</string>
     <string name="no_favorite_series">No series in favorites</string>
