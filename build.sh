@@ -2,6 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
+if [[ -z "${KEYSTORE_FILE:-}" && -d .signing ]]; then
+  for file in release.jks keystore-password key-alias key-password; do
+    if [[ ! -f ".signing/$file" || ! -r ".signing/$file" ]]; then
+      echo "Missing or unreadable signing file: .signing/$file" >&2
+      exit 1
+    fi
+  done
+  KEYSTORE_FILE=.signing/release.jks
+  KEYSTORE_PASSWORD="$(<.signing/keystore-password)"
+  KEY_ALIAS="$(<.signing/key-alias)"
+  KEY_PASSWORD="$(<.signing/key-password)"
+fi
+
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
 [ -d "$SDK/build-tools" ] || { echo "Android SDK not found: set ANDROID_HOME"; exit 1; }
 BT="$SDK/build-tools/$(ls "$SDK/build-tools" | sort -V | tail -1)"
@@ -36,8 +49,9 @@ EOF
 "$BT/zipalign" -f -p 4 out/base.apk out/aligned.apk
 
 if [ -n "${KEYSTORE_FILE:-}" ]; then
-  "$BT/apksigner" sign --ks "$KEYSTORE_FILE" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
-    --key-pass env:KEY_PASSWORD --out tv-home.apk out/aligned.apk
+  KEYSTORE_PASSWORD="$KEYSTORE_PASSWORD" KEY_PASSWORD="$KEY_PASSWORD" \
+    "$BT/apksigner" sign --ks "$KEYSTORE_FILE" --ks-pass env:KEYSTORE_PASSWORD --ks-key-alias "$KEY_ALIAS" \
+      --key-pass env:KEY_PASSWORD --out tv-home.apk out/aligned.apk
 else
   [ -f debug.keystore ] || "${JBIN}keytool" -genkeypair -keystore debug.keystore -alias debug -keyalg RSA \
     -keysize 2048 -validity 20000 -storepass android -keypass android -dname "CN=TV Home debug" >/dev/null 2>&1
